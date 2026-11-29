@@ -5,6 +5,7 @@ import { DEFAULT_NATIONS, NATIONS, artPrefixesFor, nationFor, nationKeyFor, nati
 import { NATION_EMBLEM, NATION_FLAG } from './nation-flags.js';
 import { layoutRefusal } from './brigade-rules.js';
 import { gateBattle, prepareFiles } from './asset-loader.js';
+import { board3d, board3dSuitable, boardPref } from './board3d.js';
 import { generateBoard } from './map-generator.js';
 import { abandonCampaign, aiChooses, applyBattleMap, campaignFinished, cardForStep, choose, chooserFor, flowById, flowReady, loadCampaign, startCampaign, tally } from './campaign-play.js';
 import { getCard, readyCards } from './scenario-cards.js';
@@ -305,6 +306,30 @@ export function showModeSelect(isSplash){
   howBtn.onclick = (e)=>{ e.stopPropagation(); import('./how-to-play.js').then(mod => mod.openHowToPlay()); };
   extra.appendChild(howBtn);
   import('./how-to-play.js').then(mod => mod.maybeShowHowToPlayOnFirstVisit());   // the first time only
+  /* THE BOARD (29 Nov 2026): 3D or Classic (the flat painted board the game
+     had before the 3D one), one tap to switch, kept on this phone. The same
+     choice as Menu > Display > Board in a battle, which follows it. Like How
+     to Play it works over the title screen without leaving it. Not offered
+     where the 3D board cannot run (Classic is the only board there). */
+  if(board3dSuitable()){
+    const boardBtn = document.createElement('button');
+    boardBtn.className = 'title-item htp-title board-title';
+    const paint = ()=>{
+      const is3d = boardPref() === '3d';
+      boardBtn.innerHTML = `<span class="ti-art"><span class="htp-q">${is3d ? '3D' : '2D'}</span></span><span class="ti-label">Board</span><span class="ti-sub">${is3d ? '3D, tap for Classic' : 'Classic, tap for 3D'}</span>`;
+      boardBtn.setAttribute('aria-label', is3d ? 'Board: 3D. Switch to Classic' : 'Board: Classic. Switch to 3D');
+    };
+    paint();
+    boardBtn.onclick = (e)=>{
+      e.stopPropagation();
+      const next = boardPref() === '3d' ? 'classic' : '3d';
+      const sel = document.getElementById('boardSelect');
+      if(sel){ sel.value = next; sel.dispatchEvent(new Event('change')); } else board3d.setBoard(next);
+      paint();
+      draw();
+    };
+    extra.appendChild(boardBtn);
+  }
   // Operations and Campaigns are parked — see OPERATIONS_ENABLED. Same treatment
   // as Hotseat above: the entry point is simply not offered. showOperationsMenu,
   // showCampaignMenu and everything downstream are untouched and still exported,

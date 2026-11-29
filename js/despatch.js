@@ -31,6 +31,7 @@
    flap below.
 ========================================================= */
 import { AudioManager } from './audio-manager.js';
+import { whenTier1 } from './asset-loader.js';
 import { state } from './data-core.js';
 
 const DIR = 'assets/ui/despatch/';
@@ -69,7 +70,8 @@ export function initDespatch(){
     img.onerror = () => { failed = true; };
     img.src = src;
   }
-  if(AudioManager.preloadEffects) AudioManager.preloadEffects(Object.values(DESPATCH_SOUNDS));
+  // After the battle's art (asset-loader whenTier1): 1.5 MB of sound must not hold the first battle up.
+  if(AudioManager.preloadEffects) whenTier1().then(() => AudioManager.preloadEffects(Object.values(DESPATCH_SOUNDS)));
 }
 
 function build(){

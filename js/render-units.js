@@ -81,7 +81,26 @@ export const UNIT_IMAGE_DATA = {
   building_5: 'assets/terrain/building_5.png',
   building_6: 'assets/terrain/building_6.png'
 };
-export const UNIT_IMAGES = {};
+/* UNIT_IMAGES: the decoded Image for each key above (and the portraits below),
+   made the first time something asks for it (29 Nov 2026). They used to be
+   made, and so downloaded, the moment this file loaded: every painted terrain
+   tile, icon and portrait, whether the board in use draws them or not. On the
+   3D board that was megabytes on a phone line ahead of what the battle was
+   waiting for. The asset loader (asset-loader.js) still fetches them in its
+   own order, and an Image asked for here is the same one it shares
+   (image-store sharedImage), so nothing downloads twice. Deleting a key
+   (render-board, once a terrain tile's small copy exists) lets it go for good. */
+const madeImages = {}, releasedImages = new Set();
+export const UNIT_IMAGES = new Proxy(madeImages, {
+  get(made, key){
+    if(typeof key !== 'string' || key in made) return made[key];
+    if(releasedImages.has(key)) return undefined;
+    const src = UNIT_IMAGE_DATA[key] || REGIMENT_IMAGE_DATA[key];
+    if(!src || (TERRAIN_STYLE === 'v2' && V1_TERRAIN_KEY.test(key))) return undefined;   // the old terrain is not drawn under v2
+    return (made[key] = sharedImage(src));
+  },
+  deleteProperty(made, key){ releasedImages.add(key); delete made[key]; return true; },
+});
 export const BRIGADIER_PORTRAIT_KEY = {
   'Wellington': 'brig_wellington',
   'Uxbridge': 'brig_uxbridge',
@@ -92,8 +111,8 @@ export const BRIGADIER_PORTRAIT_KEY = {
 };
 /* Terrain art: only the style in use is downloaded. Under v2 the old per-square
    terrain images (grass, hills, villages, forests, road tiles) are not drawn,
-   so they are skipped, and the v2 set (about 17 MB) is preloaded here instead,
-   the same way. */
+   so they are skipped, and the v2 set is listed here instead (made on first
+   use, UNIT_IMAGES above). */
 const V1_TERRAIN_KEY = /^(grass_|hill_|building_|forest_|road_)/;
 if(TERRAIN_STYLE === 'v2'){
   const add = (key, path) => { UNIT_IMAGE_DATA[key] = path; };
@@ -105,10 +124,6 @@ if(TERRAIN_STYLE === 'v2'){
   for(let i = 1; i <= 6; i++) add('v2_building_' + i, `assets/terrain/v2/building/building_${i}.webp`);
   add('v2_crater', 'assets/terrain/v2/effects/crater.webp');
   add('v2_death_skull', 'assets/terrain/v2/effects/death_skull.webp');
-}
-for(const key in UNIT_IMAGE_DATA){
-  if(TERRAIN_STYLE === 'v2' && V1_TERRAIN_KEY.test(key)) continue;
-  UNIT_IMAGES[key] = sharedImage(UNIT_IMAGE_DATA[key]);
 }
 
 // Regiment portraits imported from the TravelBattle Hub Archive (Infantry/Guard/Cavalry).
@@ -138,9 +153,6 @@ export const REGIMENT_IMAGE_DATA = {
   'f-lcav-7e': 'assets/portraits/f-lcav-7e.jpg',
   'f-lcav-11e': 'assets/portraits/f-lcav-11e.jpg'
 };
-for(const key in REGIMENT_IMAGE_DATA){
-  UNIT_IMAGES[key] = sharedImage(REGIMENT_IMAGE_DATA[key]);
-}
 // Maps a unit's historicalName straight to its Hub Archive portrait id.
 export const REGIMENT_PORTRAIT_KEY = {
   '42nd Black Watch': 'b-guard-1',

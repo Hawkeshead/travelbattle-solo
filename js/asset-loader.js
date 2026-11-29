@@ -25,6 +25,17 @@
      tier 1; every other nation's are tier 3, fetched for the battle that uses
      them (prepareFiles), which gateBattle waits for, so a visitor downloads
      only the nations they play.
+   - WHAT A BATTLE WAITS FOR (29 Nov 2026): only what is on screen when it
+     opens. The board art, the menus and each army's standing figures (the
+     idle frames, the sidecar files and the guns) are "first"; the rest of
+     tier 1 and of a nation's files (firing, marching, falling and fleeing
+     frames, the gun smoke, the dice (drawn as plain pips until their art
+     arrives), the despatch case (it waits for its own pictures), every
+     sound) are "after": fetched straight on, in the
+     background, while the player deploys. A sound or frame asked for before
+     it arrives is fetched there and then, as before. Each figure frame is a
+     file of under a kilobyte, so the wait was almost all request overhead:
+     a nation is 524 files, of which 104 are needed to begin.
    - ready(url) / whenReady(urls, ms): for animations that want their frames
      (render-figures): has this decoded yet, and wait for these up to ms.
      imageFor(url): the decoded Image itself, for drawing.
@@ -33,7 +44,14 @@ import { sharedImage } from './image-store.js';
 import { BUILD } from './build-info.js';
 import { AudioManager } from './audio-manager.js';
 
-const CONCURRENCY = 6;   // on a slow phone line each request waits half a second before a byte arrives
+/* On a slow phone line each request waits half a second before a byte
+   arrives, so several run at once. GitHub Pages serves HTTP/2, where they all
+   share one connection; an HTTP/1 browser queues past its own limit anyway. */
+const CONCURRENCY = 12;
+/* Not needed to open a battle (see WHAT A BATTLE WAITS FOR above). */
+const AFTER = f => /^audio\//.test(f.path) || /^assets\/(terrain\/v2\/effects\/smoke|dice|ui\/despatch)\//.test(f.path) ||
+  (f.path.startsWith('assets/units-pixel/') && !/\.json$/.test(f.path) && !/\/ARTILLERY_GUN\//.test(f.path) && !/\/idle_[^/]*$/.test(f.path));
+const firstOf = list => list.filter(f => !AFTER(f)), afterOf = list => list.filter(AFTER);
 const IMG = /\.(webp|png|jpe?g|gif|svg)$/i, EFFECT = /^audio\/(effects|ui)\/.*\.(wav|mp3|m4a|ogg)$/i;
 const decoded = new Map();     // url -> Image (decoded) or true (other files)
 const waiters = new Map();     // url -> [resolve]
@@ -46,7 +64,12 @@ export const CACHE_NAME = 'fc-' + (BUILD.commit || 'dev');
 
 export const ready = url => decoded.has(url);
 export const imageFor = url => { const v = decoded.get(url); return v && v !== true ? v : null; };
-export const tier1Ready = () => tier1Done || status === 'idle';
+/* 'idle' counts as ready (headless, the simulator, no manifest), but not
+   while the manifest is on its way: on a slow line that took seconds, and
+   anything waiting on tier 1 (the sound preloads, boot.js and despatch.js)
+   went ahead and shared the line with the art the battle needed. */
+let starting = false;
+export const tier1Ready = () => tier1Done || (status === 'idle' && !starting);
 export function whenTier1(){ return tier1Ready() ? Promise.resolve() : new Promise(r => tier1Waiters.push(r)); }
 /* Resolves when every url is ready, or after ms, whichever is first. */
 export function whenReady(urls, ms = 300){
@@ -111,12 +134,21 @@ async function loadOne(f){
     const w = waiters.get(url); if(w){ waiters.delete(url); w.forEach(r => r()); }
   }
   doneCount++;
-  if(f.tier === 1) tier1Count++;
+  if(f.tier === 1 && !AFTER(f)) tier1Count++;
   progress();
 }
-async function runTier(list){
+/* While "Preparing the field" is up, background lists (what a battle does not
+   wait for) start nothing new, so the line is the battle's alone: on a slow
+   phone line they shared it and held the battle up for tens of seconds. */
+let holdBackground = null, releaseBackground = null;
+async function runTier(list, background = false){
   let i = 0;
-  const worker = async () => { while(i < list.length) await loadOne(list[i++]); };
+  const worker = async () => {
+    while(i < list.length){
+      if(background) while(holdBackground) await holdBackground;
+      if(i < list.length) await loadOne(list[i++]);
+    }
+  };
   await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 }
 
@@ -127,28 +159,34 @@ async function runTier(list){
 let deferred = [];
 export function deferAssets(prefixes){ deferred = prefixes || []; }
 export async function startAssetLoading(){
-  if(status !== 'idle' || typeof document === 'undefined' || typeof fetch !== 'function') return;
+  if(status !== 'idle' || starting || typeof document === 'undefined' || typeof fetch !== 'function') return;
   if(typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || '')) return;
   let m;
-  try { const r = await fetch('assets-manifest.json', { cache: 'no-cache' }); if(!r.ok) return; m = await r.json(); }
-  catch { return; }
+  starting = true;
+  const giveUp = () => { starting = false; tier1Waiters.forEach(r => r()); tier1Waiters = []; };
+  try { const r = await fetch('assets-manifest.json', { cache: 'no-cache' }); if(!r.ok) return giveUp(); m = await r.json(); }
+  catch { return giveUp(); }
   status = 'loading';
+  starting = false;
   manifestFiles = m.files;
   try { if(typeof caches !== 'undefined') cache = await caches.open(CACHE_NAME); } catch { cache = null; }
   const later = f => deferred.some(p => f.path.startsWith(p));
-  const t1 = m.files.filter(f => f.tier === 1 && !later(f)), t2 = m.files.filter(f => f.tier === 2 || (f.tier === 1 && later(f)));
-  total = t1.length + t2.length; tier1Total = t1.length;
+  const t1all = m.files.filter(f => f.tier === 1 && !later(f)), t2 = m.files.filter(f => f.tier === 2 || (f.tier === 1 && later(f)));
+  // The painted terrain first: the Classic title board waits for it (render-board playBoardIntroAnimation).
+  const t1 = firstOf(t1all).sort((a, b) => b.path.startsWith('assets/terrain/') - a.path.startsWith('assets/terrain/')), t1after = afterOf(t1all);
+  total = t1all.length + t2.length; tier1Total = t1.length;
   const t0 = performance.now();
   showProgress();
   await runTier(t1);
   tier1Done = true;
   loaderStats.tier1Ms = Math.round(performance.now() - t0);
   tier1Waiters.forEach(r => r()); tier1Waiters = [];
-  await runTier(t2);
+  await runTier(t1after, true);
+  await runTier(t2, true);
   loaderStats.allMs = Math.round(performance.now() - t0);
   status = 'done';
   progress();
-  await backfill([...t1, ...t2]);
+  await backfill([...t1all, ...t2]);
 }
 export const loaderStats = { tier1Ms: null, allMs: null, get done(){ return doneCount; }, get total(){ return total; } };
 
@@ -188,12 +226,18 @@ const preparing = new Map();
 export function prepareFiles(prefixes){
   if(status === 'idle' || !prefixes || !prefixes.length) return Promise.resolve();
   return whenTier1().then(() => Promise.all(prefixes.map(p => {
-    if(!preparing.has(p)) preparing.set(p, runTier(manifestFiles.filter(f => f.path.startsWith(p) && !decoded.has(f.path))));
+    if(!preparing.has(p)){
+      // What the battle opens with is waited for; the rest follows on its own.
+      const list = manifestFiles.filter(f => f.path.startsWith(p) && !decoded.has(f.path));
+      const first = runTier(firstOf(list));
+      first.then(() => runTier(afterOf(list), true));
+      preparing.set(p, first);
+    }
     return preparing.get(p);
   })));
 }
 const prepared = prefixes => status === 'idle' || !prefixes.length ||
-  (tier1Ready() && manifestFiles.filter(f => prefixes.some(p => f.path.startsWith(p))).every(f => decoded.has(f.path)));
+  (tier1Ready() && firstOf(manifestFiles.filter(f => prefixes.some(p => f.path.startsWith(p)))).every(f => decoded.has(f.path)));
 export function gateBattle(run, prefixes = []){
   if(tier1Ready() && prepared(prefixes)) return true;
   const first = !pendingRun;
@@ -203,10 +247,12 @@ export function gateBattle(run, prefixes = []){
     gateEl.id = 'assetGate';
     gateEl.innerHTML = '<div>Preparing the field…</div><div class="g-line"><i></i></div>';
     document.body.appendChild(gateEl);
+    if(!holdBackground) holdBackground = new Promise(r => { releaseBackground = r; });
     progress();
   }
   if(first) whenTier1().then(() => prepareFiles(prefixes)).then(() => {
     if(gateEl){ gateEl.remove(); gateEl = null; }
+    if(releaseBackground){ const r = releaseBackground; holdBackground = releaseBackground = null; r(); }
     const r = pendingRun; pendingRun = null;
     if(r) r();
   });

@@ -1,5 +1,5 @@
 import { clearFloatingText, initFloatingText } from './floating-text.js';
-import { startAssetLoading } from './asset-loader.js';
+import { startAssetLoading, whenTier1 } from './asset-loader.js';
 import { BUILD } from './build-info.js';
 import { initDeployRearrange } from './deploy-rearrange.js';
 import { setAnimatingProbe } from './match-save.js';
@@ -59,8 +59,13 @@ export function start(){
        it was needed. That is why a unit had to be selected two or three times
        before its sound arrived: the first tap was fetching the file, not failing.
        They total well under a megabyte and this runs on the first gesture, when
-       the player is still on the menus. */
-    AudioManager.preloadEffects([
+       the player is still on the menus.
+       29 Nov 2026: once the battle's art is in (whenTier1), not at once. The
+       first touch is usually Quick Battle itself, and some 4 MB of sound
+       arriving then shared the line with the art the battle was waiting for,
+       holding "Preparing the field" up by seconds on a phone. A sound needed
+       before it arrives is still fetched then and there. */
+    whenTier1().then(() => AudioManager.preloadEffects([
       'audio/effects/chess-piece-placed.wav', 'audio/effects/infantry-marching.wav',
       'audio/effects/guard-march-french.mp3',
       'audio/effects/cavalry-select-sword.wav', 'audio/effects/cavalry-gallop.wav',
@@ -87,7 +92,7 @@ export function start(){
       ...Object.values(VOLLEY_COMMAND).filter(Boolean).map(c => c.file),
       // Turn themes open every turn, including the very first one.
       ...Object.values(TURN_THEME).filter(Boolean).map(t => t.file),
-    ]);
+    ]));
   }, { once:true });
 
   // Then either resume the campaign in progress or show the title screen.

@@ -2,21 +2,23 @@ import { sharedImage } from './image-store.js';
 import { AudioManager } from './audio-manager.js';
 import { humanOwns, nationOf, state } from './data-core.js';
 import { NATIONS } from './nations.js';
-import { DICE_ARTS, DICE_FACES, DICE_TUMBLE_FRAMES, diceArtPaths, diceFacePath, diceTumblePath } from './dice-art.js';
+import { DICE_ARTS, DICE_FACES, DICE_TUMBLE_FRAMES, diceFacePath, diceTumblePath } from './dice-art.js';
 
 export const PIP_LAYOUT = {1:[4],2:[0,8],3:[0,4,8],4:[0,2,6,8],5:[0,2,4,6,8],6:[0,2,3,5,6,8]};
 
 /* =========================================================
    DICE ART. Each die is drawn with the rolling side's own dice (js/dice-art.js):
-   red with silver pips for Britain, blue with gold for France. The art is
-   preloaded here; any die whose images are not ready yet falls back to the
-   old pip grid, so a die never shows blank.
+   red with silver pips for Britain, blue with gold for France. Any die whose
+   images are not ready yet falls back to the old pip grid, so a die never
+   shows blank. 29 Nov 2026: each image is made when a roll first asks for it
+   (it used to be every nation's, all twelve, the moment the page opened, on
+   the same phone line as the battle's own art). The asset loader fetches the
+   nations a battle uses before it starts (asset-loader prepareFiles), into
+   the same shared Image (image-store), so they are ready by the first roll.
 ========================================================= */
 const DICE_IMG = {};
-if(typeof Image !== 'undefined'){
-  for(const path of diceArtPaths()) DICE_IMG[path] = sharedImage(path);
-}
-const imgReady = path => { const i = DICE_IMG[path]; return !!(i && i.complete && i.naturalWidth > 0); };
+const diceImg = path => DICE_IMG[path] || (typeof Image !== 'undefined' ? (DICE_IMG[path] = sharedImage(path)) : null);
+const imgReady = path => { const i = diceImg(path); return !!(i && i.complete && i.naturalWidth > 0); };
 /* Whose dice: the rolling unit's nation where the group names its unit (in
    the four-army game the two armies of a side can be different nations),
    else the side's nation this match. Only nations with painted dice; any

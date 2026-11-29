@@ -54,11 +54,11 @@ for (const src of sources) {
   const v2 = await import(new URL('../js/terrain-v2.js', import.meta.url));
   const want = [];
   for (let i = 1; i <= v2.GRASS_PLAIN_COUNT; i++) want.push(`assets/terrain/v2/grass/grass_${i}.webp`);
-  for (const f of v2.GRASS_DETAIL_FILES) want.push(`assets/terrain/v2/grass/detail/${f}.webp`);
+  for (const f of v2.GRASS_DETAIL_FILES) want.push(`assets/terrain/v2/grass/detail/${f}.webp`, `assets/terrain/v2/grass/detail/hi/${f}.webp`);
   for (let i = 1; i <= v2.HILL_COUNT; i++) want.push(`assets/terrain/v2/hill/hill_${i}.webp`);
   for (let i = 1; i <= v2.FARM_COUNT; i++) want.push(`assets/terrain/v2/farm/farm_${i}.webp`);
   for (let i = 1; i <= v2.WOODS_COUNT; i++) want.push(`assets/terrain/v2/woods/woods_${i}.webp`);
-  for (let i = 1; i <= 6; i++) want.push(`assets/terrain/v2/building/building_${i}.webp`);
+  for (let i = 1; i <= 6; i++) want.push(`assets/terrain/v2/building/building_${i}.webp`, `assets/terrain/v2/building/hi/building_${i}.webp`);
   want.push('assets/terrain/v2/effects/crater.webp');
   want.push('assets/terrain/v2/effects/death_skull.webp');
   for (const path of want) {
@@ -165,6 +165,7 @@ const TIER_RULES = [
   // 3: rare or legacy, or only for the battle that uses it (every other nation's figures and dice: js/asset-loader.js prepareFiles)
   ['assets/units-pixel/', 3], ['assets/dice/', 3],
   ['assets/terrain/v1/', 3], ['assets/units/', 3], ['audio/music/', 3],
+  ['assets/terrain/v2/building/hi/', 3], ['assets/terrain/v2/grass/detail/hi/', 3],   // sharper villages for a zoomed-in Classic board, fetched then
   // 1: any battle
   ['assets/terrain/v2/', 1], ['assets/terrain/', 3], ['assets/tutorial/', 3], ['assets/units-pixel/', 1], ['assets/dice/', 1], ['assets/ui/menu/', 2], ['assets/ui/', 1],
   ['assets/brigadiers/', 1], ['assets/icons/status/', 1], ['audio/effects/', 1], ['audio/ui/', 1],

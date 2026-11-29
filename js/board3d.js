@@ -31,7 +31,7 @@ import { OrbitRig } from './board3d-camera.js';
 import { CameraPref, SCOLS, SROWS, board3dOn, draw, ensureAnimationLoopRunning, fromScreen, pointerClaimed, setBoard3D, sizeCanvas, toScreen } from './render-board.js';
 import { figureSheet, setFigureSink } from './render-figures.js';
 import { onGunfire } from './render-gunfire.js';
-import { deferAssets } from './asset-loader.js';
+import { deferAssets, whenTier1 } from './asset-loader.js';
 
 const HEADLESS = typeof navigator === 'undefined' || /jsdom/i.test(navigator.userAgent || '');
 let THREE = null;
@@ -43,7 +43,8 @@ const KEYS = { board: 'fc_board', graphics: 'fc_graphics', figures: 'fc_figures'
 const read = (k, dflt, ok) => { try { const v = localStorage.getItem(k); return ok.includes(v) ? v : dflt; } catch { return dflt; } };
 const write = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode: this visit only */ } };
 const URL_BOARD = (() => { try { const q = new URLSearchParams(location.search).get('board'); return q === '3d' || q === 'classic' ? q : null; } catch { return null; } })();
-export const boardPref = () => URL_BOARD || read(KEYS.board, '3d', ['3d', 'classic']);
+let boardChosen = false;   // a choice made on this visit (the title's Board switch, the menu) outranks ?board=
+export const boardPref = () => (!boardChosen && URL_BOARD) || read(KEYS.board, '3d', ['3d', 'classic']);
 export const graphicsPref = () => read(KEYS.graphics, 'low', ['low', 'high']);
 let figuresCache = null;   // read once, not every frame (the sprites ask each frame)
 export const figuresPref = () => figuresCache || (figuresCache = read(KEYS.figures, 'small', ['small', 'large']));
@@ -207,8 +208,15 @@ const SMOKE = { musketMs: 1700, cannonMs: 2600, hazeMs: [2600, 4200], hazeMax: 2
 class Smoke {
   constructor(scene){
     this.scene = scene; this.live = []; this.haze = []; this.pool = [];
-    const L = new THREE.TextureLoader();
-    const tex = url => { const t = L.load(url); t.encoding = THREE.sRGBEncoding; return t; };
+    /* The pictures arrive once the battle's own art is in (asset-loader
+       whenTier1): nothing fires before then, and a megabyte of smoke loading
+       with the world held "Preparing the field" up on a slow line. */
+    const L = new THREE.ImageLoader();
+    const tex = url => {
+      const t = new THREE.Texture(); t.encoding = THREE.sRGBEncoding;
+      whenTier1().then(() => L.load(url, img => { t.image = img; t.needsUpdate = true; }));
+      return t;
+    };
     this.mats = {
       musket: [1, 2, 3].map(i => new THREE.SpriteMaterial({ map: tex(`assets/terrain/v2/effects/smoke/musket_puff_${i}.webp`), transparent: true, depthWrite: false })),
       cannon: [1, 2, 3, 4].map(i => new THREE.SpriteMaterial({ map: tex(`assets/terrain/v2/effects/smoke/cannon_cloud_${i}.webp`), transparent: true, depthWrite: false })),
@@ -341,7 +349,12 @@ class Board3D {
     this.start().then(() => { if(keep && this.rig && this.ensureWorld()){ const r = this.rig; r.target.x = keep.x; r.target.z = keep.z; r.dist = keep.d; r.yaw = keep.yaw; r.pitch = keep.pitch; } });
   }
   setFigures(v){ write(KEYS.figures, v); figuresCache = null; }
-  setBoard(v){ write(KEYS.board, v); this.wanted = v === '3d'; if(v === '3d') this.start(); else this.stop(); }
+  setBoard(v){
+    write(KEYS.board, v); boardChosen = true; this.wanted = v === '3d';
+    const classic = () => { this.wanted = false; draw(); };   // 3D could not start: the flat board paints its ground again
+    if(v === '3d') this.start().then(() => { if(!this.active) classic(); }, () => { this.stop(); classic(); });
+    else { this.stop(); draw(); }
+  }
   resize(){
     if(!this.renderer || !this.canvas) return;
     const w = this.canvas.clientWidth || 1, h = this.canvas.clientHeight || 1;
@@ -613,5 +626,6 @@ export function initBoard3D(){
   // the flat board's painted ground is not needed to start a battle in 3D
   if(board3d.wanted) deferAssets(['assets/terrain/v2/grass', 'assets/terrain/v2/hill', 'assets/terrain/v2/farm', 'assets/terrain/v2/woods', 'assets/terrain/v2/building', 'assets/terrain/bridges']);
   try { window.__board3d = board3d; } catch { /* no window */ }   // for the checks (tools/lab/board3d-check.mjs)
-  if(board3d.wanted) board3d.start().catch(e => { console.warn('3D board unavailable, Classic board kept:', e && e.message); board3d.stop(); });
+  if(board3d.wanted) board3d.start().then(() => { if(!board3d.active){ board3d.wanted = false; draw(); } })
+    .catch(e => { console.warn('3D board unavailable, Classic board kept:', e && e.message); board3d.stop(); board3d.wanted = false; draw(); });
 }

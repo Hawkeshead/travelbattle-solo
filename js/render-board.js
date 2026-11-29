@@ -1596,7 +1596,7 @@ export const TERRAIN_V2_BG = '#34241A';
 const V2_TILE_PX = 384;
 let v2LoadedCount = 0;
 const V2_TILES = {};            // key -> the small copy (an ImageBitmap where the browser has them)
-const V2_SRC = {};              // key -> the full-size file's URL, kept so a sharper copy can be made later
+const V2_SRC = {};              // key -> the sharper file's URL (villages and details only), for when one is wanted
 
 /* SHARPER COPIES WHEN ZOOMED IN, for the two kinds of tile where it shows.
    Villages and grass details have hard edges (roofs, windows, walls, a cart's
@@ -1606,7 +1606,9 @@ const V2_SRC = {};              // key -> the full-size file's URL, kept so a sh
    and farms are soft by nature and stay on 384.
    At renderScale V2_HI_MIN_SCALE and above (zoom about 1.5 at dpr 3, so zoom
    1 and the Brigade camera's 1.4 never use them) those tiles draw from a
-   V2_HI_PX copy, made from the original file (back from the browser cache)
+   V2_HI_PX copy, made from the 768 px file in the hi/ folder beside the tile
+   (29 Nov 2026: fetched only now, so nobody downloads them who never zooms
+   in; the tiles themselves ship at 384, tools/art/shrink-terrain-v2.sh)
    once the zoom has settled, one tile at a time, only for the villages and
    details on this board. Kept for the rest of the match (the action camera
    zooms in on every attack), released when a new board arrives. */
@@ -1689,7 +1691,7 @@ function v2Img(key){
     return null;
   }
   v2Pending.add(key);
-  V2_SRC[key] = img.src;
+  if(V2_HI_KEYS.some(p => key.startsWith(p))) V2_SRC[key] = img.src.replace(/\/([^/]+)$/, '/hi/$1');
   const scale = Math.min(1, V2_TILE_PX / img.naturalWidth);
   const c = document.createElement('canvas');
   c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
@@ -2340,7 +2342,12 @@ export function draw(){
   const terrain = state.terrain;
   const in3D = board3dOn();
   if(in3D) board3d.beforeDraw();
-  if(!in3D){   // the ground itself: the 3D board builds its own
+  /* Nor while the 3D board is still starting (three.js on its way): painting
+     the flat ground then fetched every Classic terrain tile, megabytes, on the
+     same phone line as what the battle was waiting for. If 3D cannot start,
+     wanted goes false (board3d.js initBoard3D) and the ground is painted. */
+  const awaiting3D = !in3D && !!(board3d && board3d.wanted && !board3d.active) && !diagramScopeActive;
+  if(!in3D && !awaiting3D){   // the ground itself: the 3D board builds its own
 
   // base fill — road cells fill as open ground; Hill matches Open (elevation is
   // shown by its border, not a colour change); the ploughed-field/woods passes
