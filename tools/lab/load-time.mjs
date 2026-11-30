@@ -21,7 +21,7 @@ const PORT = 4190 + (board === '3d' ? 0 : 1);
 const srv = spawn('node', ['tools/lab/gzserve.mjs', root, String(PORT)], { cwd: root, stdio: 'ignore' });
 await new Promise(r => setTimeout(r, 2500));
 const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
-const ctx = await browser.newContext({ viewport: { width: 852, height: 393 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+const ctx = await browser.newContext({ viewport: { width: 852, height: 393 }, isMobile: true, hasTouch: true, serviceWorkers: process.env.SW ? 'allow' : 'block' });
 await ctx.route(/fonts\.googleapis\.com|fonts\.gstatic\.com/, r => r.fulfill({ body: '', contentType: 'text/css' }));
 const page = await ctx.newPage();
 const cdp = await ctx.newCDPSession(page);
@@ -32,6 +32,7 @@ cdp.on('Network.loadingFinished', e => { bytes += e.encodedDataLength; n++; });
 cdp.on('Network.responseReceived', e => { big[e.requestId] = e.response.url; });
 const sizes = [];
 cdp.on('Network.loadingFinished', e => { sizes.push([e.encodedDataLength, big[e.requestId]]); if(process.env.TRACE) console.log('        ' + ((Date.now()-t0)/1000).toFixed(1) + 's ' + (e.encodedDataLength/1024).toFixed(0) + 'KB ' + (big[e.requestId]||'').replace(/^http:\/\/[^/]+\//,'')); });
+if(process.env.SW){ await page.goto(`http://127.0.0.1:${PORT}/?board=${board}`); await page.locator('#titleMenu button').first().waitFor({ state: 'visible', timeout: 300000 }); await page.waitForTimeout(+(process.env.SW_WAIT||20000)); console.log('first visit done, workers:', await page.evaluate(() => navigator.serviceWorker.getRegistrations().then(r => r.length)), 'controlled:', await page.evaluate(() => !!navigator.serviceWorker.controller)); bytes = 0; n = 0; sizes.length = 0; }
 const t0 = Date.now();
 const mark = (s) => console.log(((Date.now() - t0) / 1000).toFixed(1).padStart(6) + 's  ' + s + `  (${(bytes / 1048576).toFixed(1)} MB, ${n} files)`);
 page.on('load', () => mark('load event')); page.on('domcontentloaded', () => mark('DOMContentLoaded')); await page.goto(`http://127.0.0.1:${PORT}/?board=${board}`, { waitUntil: 'commit' });

@@ -24,12 +24,44 @@ import { FOOT_ACK, FOOT_ACK_ALT, MUSKET_VOLLEY_TAKES, TURN_THEME, VOLLEY_COMMAND
 import { RALLY_CALL } from './engine-rules.js';
 import { DESPATCH_SOUNDS, initDespatch } from './despatch.js';
 
+/* LOAD LOG (30 Nov 2026): add ?loadlog to the address and a panel shows,
+   live, how long each stage of loading took on this device and which files
+   were slowest (from the browser's own timings). For diagnosing slow loads
+   on a real machine; nothing else changes. */
+export const loadMark = name => { try { performance.mark('fc:' + name); } catch { /* old browser */ } };
+const LOAD_LOG = typeof location !== 'undefined' && /[?&]loadlog\b/.test(location.search);
+if(LOAD_LOG) try { performance.setResourceTimingBufferSize(10000); } catch { /* old browser */ }   // the default keeps only 250
+if(LOAD_LOG) setTimeout(() => {
+  const el = document.createElement('pre');
+  el.style.cssText = 'position:fixed;left:6px;top:6px;z-index:99999;max-width:min(640px,94vw);max-height:90vh;overflow:auto;margin:0;padding:8px 10px;background:rgba(0,0,0,.82);color:#e8ffd8;font:11px/1.35 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;pointer-events:none;border-radius:6px';
+  document.body.appendChild(el);
+  let gl = '';
+  try { const g = document.createElement('canvas').getContext('webgl'); const x = g && g.getExtension('WEBGL_debug_renderer_info'); gl = g ? String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER)) : 'none'; } catch { gl = '?'; }
+  const nav = performance.getEntriesByType('navigation')[0] || {};
+  const f = ms => (ms / 1000).toFixed(1) + 's';
+  const tick = () => {
+    const res = performance.getEntriesByType('resource');
+    const net = res.filter(r => r.transferSize > 0), kb = Math.round(net.reduce((a, r) => a + r.transferSize, 0) / 1024);
+    const slow = [...res].sort((a, b) => b.duration - a.duration).slice(0, 10)
+      .map(r => `  ${f(r.duration).padStart(6)} ${(r.transferSize ? Math.round(r.transferSize / 1024) + 'KB' : 'cache').padStart(7)}  start ${f(r.startTime)}  ${r.name.replace(location.origin, '').split('?')[0].slice(-48)}`);
+    const marks = performance.getEntriesByType('mark').filter(m => m.name.startsWith('fc:')).map(m => `  ${f(m.startTime).padStart(6)}  ${m.name.slice(3)}`);
+    const c = navigator.connection || {};
+    el.textContent = [`GROGNARDS LOAD LOG  ${f(performance.now())} since opening`,
+      `page html ${f(nav.responseEnd || 0)}, scripts ready ${f(nav.domContentLoadedEventEnd || 0)}, all loaded ${f(nav.loadEventEnd || 0)}`,
+      `offline copy (service worker): ${navigator.serviceWorker && navigator.serviceWorker.controller ? 'yes' : 'no'}   board: ${window.__board3d && window.__board3d.active ? '3D' : 'Classic'}`,
+      `graphics: ${gl}   cores ${navigator.hardwareConcurrency || '?'}   memory ${navigator.deviceMemory || '?'}GB   line ${c.effectiveType || '?'} ${c.downlink ? c.downlink + 'Mbps' : ''}`,
+      `files: ${res.length} asked for, ${net.length} from the internet (${kb} KB), the rest from the device`,
+      'stages:', ...marks, 'slowest files:', ...slow].join('\n');
+  };
+  tick(); setInterval(tick, 500);
+}, 0);
+
 /* The title screen comes first (see THE TITLE SCREEN below). */
 let titleFirst = false;
 function startLoadingAfterTitle(){
   const imgs = [...document.querySelectorAll('#titleMenu img, #titleMark img')];
   const landed = i => i.complete ? Promise.resolve() : new Promise(r => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); });
-  Promise.race([Promise.all(imgs.map(landed)), new Promise(r => setTimeout(r, 5000))]).then(() => startAssetLoading());
+  Promise.race([Promise.all(imgs.map(landed)), new Promise(r => setTimeout(r, 5000))]).then(() => { loadMark('menu art in, background loading starts'); startAssetLoading(); });
 }
 
 /* =========================================================
@@ -157,12 +189,13 @@ export function start(){
        board and the menu are never left half drawn behind sounds, figure
        frames and the 3D engine. */
     titleFirst = true;
+    loadMark('title screen started');
     for(const src of ['assets/ui/title_grognards.webp', ...Object.values(MENU_ART).map(n => `assets/ui/menu/${n}.webp`)]){
       const img = new Image();
       try { img.fetchPriority = 'high'; } catch { /* older browser */ }
       img.src = src;
     }
-    playBoardIntroAnimation(()=>{ startAmbientLayer(); showModeSelect(true); startLoadingAfterTitle(); });
+    playBoardIntroAnimation(()=>{ loadMark('title intro finished, menu shown'); startAmbientLayer(); showModeSelect(true); startLoadingAfterTitle(); });
   }
 
   /* Layer init after sizeCanvas, which is what first places and sizes it.

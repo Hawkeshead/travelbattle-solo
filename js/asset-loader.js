@@ -168,6 +168,7 @@ export async function startAssetLoading(){
   catch { return giveUp(); }
   status = 'loading';
   starting = false;
+  try { performance.mark('fc:file list in, loading tier 1'); } catch { /* old browser */ }
   manifestFiles = m.files;
   try { if(typeof caches !== 'undefined') cache = await caches.open(CACHE_NAME); } catch { cache = null; }
   const later = f => deferred.some(p => f.path.startsWith(p));
@@ -181,10 +182,12 @@ export async function startAssetLoading(){
   tier1Done = true;
   loaderStats.tier1Ms = Math.round(performance.now() - t0);
   tier1Waiters.forEach(r => r()); tier1Waiters = [];
+  try { performance.mark('fc:battle art ready (tier 1)'); } catch { /* old browser */ }
   await runTier(t1after, true);
   await runTier(t2, true);
   loaderStats.allMs = Math.round(performance.now() - t0);
   status = 'done';
+  try { performance.mark('fc:everything loaded'); } catch { /* old browser */ }
   progress();
   await backfill([...t1all, ...t2]);
 }
@@ -250,7 +253,9 @@ export function gateBattle(run, prefixes = []){
     if(!holdBackground) holdBackground = new Promise(r => { releaseBackground = r; });
     progress();
   }
+  try { performance.mark('fc:battle waiting: Preparing the field'); } catch { /* old browser */ }
   if(first) whenTier1().then(() => prepareFiles(prefixes)).then(() => {
+    try { performance.mark('fc:battle starts'); } catch { /* old browser */ }
     if(gateEl){ gateEl.remove(); gateEl = null; }
     if(releaseBackground){ const r = releaseBackground; holdBackground = releaseBackground = null; r(); }
     const r = pendingRun; pendingRun = null;

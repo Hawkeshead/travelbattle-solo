@@ -2995,7 +2995,7 @@ export function playBoardIntroAnimation(onComplete){
     /* 30 Nov 2026: waits up to 30 s for the art (was 10, after which the
        tiles fell in with gaps on a busy line), and paints the board once more
        at the end, so a tile that landed during the fall is never left out. */
-    v2Ready(30000).then(() => introV2(() => { v2IntroActive = false; try { draw(); } catch { /* board not up */ } if(onComplete) onComplete(); }));
+    v2Ready(30000).then(() => { try { performance.mark('fc:title tiles ready, intro starts'); } catch { /* old browser */ } introV2(() => { v2IntroActive = false; try { draw(); } catch { /* board not up */ } if(onComplete) onComplete(); }); });
     return;
   }
   draw(); // render the true final board once, to capture as the source for every tile fragment
