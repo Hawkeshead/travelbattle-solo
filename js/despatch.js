@@ -149,12 +149,13 @@ function place(){
   if(s === 'left'){ root.style.left = u(EDGE); root.style.top = u(TOP); stage.style.transformOrigin = 'left top'; }
   else if(s === 'right'){ root.style.right = u(EDGE); root.style.top = u(TOP); stage.style.transformOrigin = 'right top'; }
   else {
-    // No camera strip: the board's top-right corner, inset.
+    // No camera strip (a desktop browser): the board's top-left corner, inset.
+    // 30 Nov 2026: it was the top-right, where it sat over the menu buttons.
     const wrap = document.getElementById('board') || document.getElementById('boardWrap');
-    const r = wrap ? wrap.getBoundingClientRect() : { right: innerWidth, top: 0 };
-    root.style.right = u(Math.max(4, innerWidth - r.right + BOARD_INSET));
+    const r = wrap ? wrap.getBoundingClientRect() : { left: 0, top: 0 };
+    root.style.left = u(Math.max(4, r.left + BOARD_INSET));
     root.style.top = u(Math.max(4, r.top + BOARD_INSET));
-    stage.style.transformOrigin = 'right top';
+    stage.style.transformOrigin = 'left top';
   }
   root.dataset.side = s || 'board';
   if(!isOpen && !busy) setClosedPose();
