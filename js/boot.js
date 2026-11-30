@@ -15,7 +15,7 @@ import { COLS } from './data-core.js';
 import { sharedArmiesEnabled } from './online-session.js';
 import { initDesk } from './render-desk.js';
 import { initBattleControls, initBoardInput } from './ui-battle.js';
-import { CAMPAIGNS_ENABLED, prepareTitleBoard, replayBattleFromNote, showModeSelect, startAmbientLayer } from './ui-menus.js';
+import { CAMPAIGNS_ENABLED, MENU_ART, prepareTitleBoard, replayBattleFromNote, showModeSelect, startAmbientLayer } from './ui-menus.js';
 import { REPLAY_NOTE } from './engine-objectives.js';
 import { AudioManager } from './audio-manager.js';
 import { initSafeArea } from './safe-area.js';
@@ -23,6 +23,14 @@ import { initBoard3D } from './board3d.js';
 import { FOOT_ACK, FOOT_ACK_ALT, MUSKET_VOLLEY_TAKES, TURN_THEME, VOLLEY_COMMAND } from './ui-battle.js';
 import { RALLY_CALL } from './engine-rules.js';
 import { DESPATCH_SOUNDS, initDespatch } from './despatch.js';
+
+/* The title screen comes first (see THE TITLE SCREEN below). */
+let titleFirst = false;
+function startLoadingAfterTitle(){
+  const imgs = [...document.querySelectorAll('#titleMenu img, #titleMark img')];
+  const landed = i => i.complete ? Promise.resolve() : new Promise(r => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); });
+  Promise.race([Promise.all(imgs.map(landed)), new Promise(r => setTimeout(r, 5000))]).then(() => startAssetLoading());
+}
 
 /* =========================================================
    BOOT
@@ -143,7 +151,18 @@ export function start(){
     // Birdsong and wind under the title: queued as the battlefield falls into
     // place, heard from the player's first touch.
     AudioManager.playAmbience('audio/ambience/countryside.mp3');
-    playBoardIntroAnimation(()=>{ startAmbientLayer(); showModeSelect(true); });
+    /* 30 Nov 2026: the title's own pictures are asked for first, and the
+       background loading (asset-loader) waits until the title is up with its
+       menu art (startLoadingAfterTitle, below), so on a busy line the title
+       board and the menu are never left half drawn behind sounds, figure
+       frames and the 3D engine. */
+    titleFirst = true;
+    for(const src of ['assets/ui/title_grognards.webp', ...Object.values(MENU_ART).map(n => `assets/ui/menu/${n}.webp`)]){
+      const img = new Image();
+      try { img.fetchPriority = 'high'; } catch { /* older browser */ }
+      img.src = src;
+    }
+    playBoardIntroAnimation(()=>{ startAmbientLayer(); showModeSelect(true); startLoadingAfterTitle(); });
   }
 
   /* Layer init after sizeCanvas, which is what first places and sizes it.
@@ -186,7 +205,8 @@ initFigures();
    service worker keeps the game on the phone: from the second visit it opens
    from there. The worker's address carries the build, so each deploy installs
    a fresh one and clears the old build's files. */
-startAssetLoading();
+if(!titleFirst) startAssetLoading();
+else setTimeout(startAssetLoading, 40000);   // a safety net: never later than this (it runs once)
 if(typeof navigator !== 'undefined' && navigator.serviceWorker && /^https?:$/.test(location.protocol)){
   navigator.serviceWorker.register('sw.js?v=' + encodeURIComponent(BUILD.commit || 'dev'), { scope: './' }).catch(() => { /* no worker: the game runs as before */ });
 }
