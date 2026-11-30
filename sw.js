@@ -86,6 +86,8 @@ self.addEventListener('activate', event => {
    server says they are fresh for ten minutes (GitHub Pages), and the browser
    would otherwise reuse them from its own cache without asking this worker,
    so an update could take that long to arrive. */
+let cacheOpen = null;   // this build's cache, opened once per wake-up rather than on every request
+const openCache = () => cacheOpen || (cacheOpen = caches.open(CACHE));
 function revalidate(res){
   if(res.type === 'opaque' || res.status !== 200) return res;
   const h = new Headers(res.headers);
@@ -103,14 +105,15 @@ self.addEventListener('fetch', event => {
   if(url.search && !/^(js|data)\//.test(p)) return;   // ?units=, ?fps etc on the page go to the network as usual
   if(NETWORK_FIRST(p)){
     event.respondWith((async () => {
-      const cache = await caches.open(CACHE);
+      const cache = await openCache();
       try {
         // By URL: a navigation's own Request cannot be re-sent with options.
         const res = await fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' });
         if(res.ok) cache.put(new Request(new URL(p === '' ? './' : p, base)), res.clone()).catch(() => {});
         return revalidate(res);
       } catch {
-        const hit = (await cache.match(req, { ignoreSearch: true })) || (await cache.match(new URL(p === '' ? './' : p, base)));
+        // Offline only: the exact address first; the slow query-blind search only if that misses.
+        const hit = (await cache.match(new URL(p === '' ? './' : p, base))) || (await cache.match(req, { ignoreSearch: true }));
         return hit ? revalidate(hit) : Response.error();
       }
     })());
@@ -119,8 +122,13 @@ self.addEventListener('fetch', event => {
   if(!assetSet && !/^(assets|audio)\//.test(p)) return;
   if(assetSet && !assetSet.has(p)) return;
   event.respondWith((async () => {
-    const cache = await caches.open(CACHE);
-    const hit = await cache.match(req, { ignoreSearch: true });
+    /* By its exact address (30 Nov 2026). It was matched with ignoreSearch,
+       which stops Chrome using its index: every lookup read through the whole
+       store, thousands of files, and on Matthew's laptop each stored tile took
+       30 to 40 seconds to come back while the title waited. Assets reach here
+       without a query string (see above), so the exact match is the same file. */
+    const cache = await openCache();
+    const hit = await cache.match(url.origin + url.pathname, { ignoreVary: true });
     if(hit) return hit;
     const res = await fetch(req);
     // Audio may be asked for in ranges; only whole files are kept.
